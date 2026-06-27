@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Raw Data Processing · Surefy Pulse{% endblock %}
+{% block content %}
+<section class="page-shell" id="processing-app">
+  <div class="system-banner hidden" id="system-banner" role="alert"></div>
+  <header class="page-heading">
+    <p class="eyebrow">Ingestion workspace</p>
+    <h1>Raw Data Processing</h1>
+    <p>Upload, inspect, map, and process up to 1,000,000 rows per job.</p>
+  </header>
+
+  <div class="wizard-step active">
+    <div class="step-number">1</div>
+    <div class="step-body">
+      <h2>Upload source file</h2>
+      <p class="muted">Excel or CSV · maximum 100 MB</p>
+      <form id="upload-form">
+        <label class="drop-zone" for="source-file">
+          <strong>Choose a source file</strong>
+          <span id="file-label">.xlsx or .csv</span>
+          <input id="source-file" name="file" type="file" accept=".xlsx,.csv" required>
+        </label>
+        <button class="button primary" type="submit">Upload and inspect</button>
+      </form>
+      <div class="progress-track hidden" id="upload-progress-wrap"><div id="upload-progress"></div></div>
+      <p class="status-line" id="upload-status" role="status"></p>
+    </div>
+  </div>
+
+  <details class="wizard-panel hidden" id="preview-panel" open>
+    <summary><span><b>2</b> Preview <small id="preview-summary"></small></span></summary>
+    <div class="table-scroll"><table id="preview-table"></table></div>
+  </details>
+
+  <details class="wizard-panel hidden" id="mapping-panel" open>
+    <summary><span><b>3</b> Column Mapping <small id="mapping-counter">0 of 0 mapped</small></span></summary>
+    <div class="mapping-grid" id="mapping-grid"></div>
+  </details>
+
+  <section class="wizard-step hidden" id="configuration-panel">
+    <div class="step-number">4</div>
+    <div class="step-body">
+      <h2>Job configuration</h2>
+      <div class="form-grid">
+        <label>Tag <input id="job-tag" list="tag-options" maxlength="100" placeholder="Type or select a tag" required><datalist id="tag-options"></datalist></label>
+        <label>Profile type <select id="profile-type"><option>PERSONAL</option><option>FREELANCER</option><option>PROFESSIONAL</option><option>BUSINESS</option></select></label>
+        <label>Address type <select id="address-type"><option>HOME</option><option>AADHAR</option><option>OFFICE</option><option>OTHER</option></select></label>
+        <label>Workers <input id="worker-count" type="number" min="1" max="30" value="10"></label>
+        <label>Badges <input id="badges" placeholder="Optional"></label>
+      </div>
+      <label class="check-line"><input id="auto-country" type="checkbox" checked> Auto-select country code</label>
+      <input id="country-code" value="+91" maxlength="4" aria-label="Country code" disabled>
+      <div class="button-row">
+        <button class="button" id="save-mapping" type="button">Save mapping</button>
+        <button class="button primary" id="start-processing" type="button" disabled>Start Processing</button>
+      </div>
+      <p class="status-line" id="mapping-status" role="status"></p>
+    </div>
+  </section>
+
+  <section class="live-panel hidden" id="live-panel">
+    <div><span>Total rows</span><strong id="total-rows">0</strong></div>
+    <div><span>Processed</span><strong id="processed-rows">0</strong></div>
+    <div><span>Saved</span><strong id="saved-rows">0</strong></div>
+    <div><span>Inserted</span><strong id="inserted-rows">0</strong></div>
+    <div><span>Updated</span><strong id="updated-rows">0</strong></div>
+    <div><span>Duplicates</span><strong id="duplicate-rows">0</strong></div>
+    <div><span>Failed rows</span><strong id="failed-rows">0</strong></div>
+    <div><span>Dropped</span><strong id="dropped-rows">0</strong></div>
+    <div><span>Unprocessed</span><strong id="unprocessed-rows">0</strong></div>
+    <div><span>ETA</span><strong id="eta">—</strong></div>
+    <div class="progress-track wide"><div id="process-progress"></div></div>
+    <button class="button danger" id="cancel-processing" type="button">Cancel</button>
+    <p class="status-line process-status" id="process-status" role="status"></p>
+  </section>
+</section>
+<script src="{{ url_for('static', filename='js/processing.js') }}" defer></script>
+{% endblock %}

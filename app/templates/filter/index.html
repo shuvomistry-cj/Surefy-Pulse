@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Filter Data · Surefy Pulse{% endblock %}
+{% block content %}
+<section class="page-shell">
+ <header class="page-heading heading-with-stat">
+  <div><p class="eyebrow">Master database</p><h1>Filter Data</h1><p>Build indexed queries, preview 25 rows, and export the complete result.</p></div>
+  <div class="total-data-stat"><span>Total data</span><strong>{{ "{:,}".format(total_contacts) }}</strong><small>contacts</small></div>
+ </header>
+ <div class="data-card filter-builder"><div class="toolbar"><select id="logic"><option>AND</option><option>OR</option></select><button class="button" id="add">+ Add filter</button><button class="button primary" id="apply">Apply filters</button><button class="button" id="export">Export all CSV</button></div><div id="rules"></div><p id="filter-status" class="status-line"></p></div>
+ <div class="result-summary"><strong id="total">0</strong><span> matching contacts</span></div>
+ <div class="data-card"><div id="results" class="table-scroll"><div class="empty-state">Apply filters to preview data.</div></div><div class="pager"><button class="button" id="prev" disabled>Previous</button><span id="page">Page 1</span><button class="button" id="next" disabled>Next</button></div></div>
+</section>
+<script>
+const fields={{ fields|tojson }}, rules=document.getElementById('rules');let cursor=null,nextCursor=null,stack=[],page=1,lastSpec={};
+const fieldOptions=fields.map(f=>`<option value="${f.name}">${f.name}</option>`).join('');
+function addRule(){rules.insertAdjacentHTML('beforeend',`<div class="filter-rule"><select class="field">${fieldOptions}</select><select class="operator"><option value="equals">equals</option><option value="contains">contains</option><option value="starts_with">starts with</option><option value="in_list">in list</option><option value="not_equals">not equals</option><option value="greater_than">greater than</option><option value="less_than">less than</option><option value="range">range (use ..)</option><option value="is_empty">is empty</option><option value="is_not_empty">is not empty</option></select><input class="value" placeholder="Value"><button class="button danger" onclick="this.parentElement.remove()">×</button></div>`)}
+function spec(){return {logic:document.getElementById('logic').value,filters:[...document.querySelectorAll('.filter-rule')].map(r=>{let v=r.querySelector('.value').value,op=r.querySelector('.operator').value;let [value,value_to]=op==='range'?v.split('..',2).map(x=>x.trim()):[v,null];return {field:r.querySelector('.field').value,operator:op,value,value_to}}),page_size:25,cursor}}
+async function load(reset=false){if(reset){cursor=null;stack=[];page=1}let s=spec();lastSpec={...s,cursor:null};const r=await fetch('/api/filter-data/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(s)}),d=await r.json();if(!r.ok){document.getElementById('filter-status').textContent=d.error;return}document.getElementById('filter-status').textContent='';document.getElementById('total').textContent=d.total_count.toLocaleString();nextCursor=d.next_cursor;document.getElementById('next').disabled=!nextCursor;document.getElementById('prev').disabled=!stack.length;document.getElementById('page').textContent=`Page ${page}`;render(d.rows)}
+function esc(v){const d=document.createElement('div');d.textContent=String(v??'');return d.innerHTML}
+function render(rows){const target=document.getElementById('results');if(!rows.length){target.innerHTML='<div class="empty-state">No matching contacts.</div>';return}const preferred=['id','mobileNumber','fullName','email','gender','tag','postalCode','locality','district','state','status','profileType'];target.innerHTML=`<table><thead><tr>${preferred.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${preferred.map(h=>`<td title="${esc(r[h])}">${esc(r[h])}</td>`).join('')}</tr>`).join('')}</tbody></table>`}
+document.getElementById('add').onclick=addRule;document.getElementById('apply').onclick=()=>load(true);document.getElementById('next').onclick=()=>{stack.push(cursor);cursor=nextCursor;page++;load()};document.getElementById('prev').onclick=()=>{cursor=stack.pop();page--;load()};
+document.getElementById('export').onclick=async()=>{const s={...lastSpec,cursor:null};const r=await fetch('/api/filter-data/exports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(s)}),d=await r.json();if(!r.ok)return alert(d.error);pollExport(d.id)};
+async function pollExport(id){const status=document.getElementById('filter-status');status.textContent='Preparing export…';const timer=setInterval(async()=>{const d=await (await fetch(`/api/filter-data/exports/${id}`)).json();status.textContent=`Export ${d.status.toLowerCase()}`;if(d.status==='COMPLETED'){clearInterval(timer);status.innerHTML=`Export ready (${d.row_count.toLocaleString()} rows). <a href="${d.download_url}">Download CSV</a>`}if(d.status==='FAILED'){clearInterval(timer);status.textContent=d.error}},1000)}
+addRule();load(true);
+</script>
+{% endblock %}

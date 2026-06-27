@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Upload History · Surefy Pulse{% endblock %}
+{% block content %}
+<section class="page-shell">
+  <header class="page-heading"><p class="eyebrow">Audit trail</p><h1>Upload History</h1><p>Preview retained source data, inspect row errors, or remove an upload record.</p></header>
+  <div class="data-card">
+    {% if jobs %}<div class="table-scroll"><table><thead><tr><th>File</th><th>Status</th><th>Uploaded</th><th>Rows</th><th>Saved</th><th>Inserted</th><th>Updated</th><th>Duplicates</th><th>Failed</th><th>Dropped</th><th>Actions</th></tr></thead><tbody id="jobs-body">
+    {% for job in jobs %}<tr id="job-{{ job.id }}"><td title="{{ job.filename }}"><strong>{{ job.filename }}</strong><br><small>{{ job.uploaded_by or 'Local user' }}</small></td><td title="{{ job.failure_message or '' }}"><span class="status-badge {{ job.status|lower }}">{{ job.status }}</span>{% if job.failure_message %}<br><small class="error-note">{{ job.failure_message }}</small>{% endif %}</td><td>{{ job.created_at[:19].replace('T',' ') }}</td><td>{{ job.total_rows }}</td><td>{{ job.saved_rows }}</td><td>{{ job.inserted_rows }}</td><td>{{ job.updated_rows }}</td><td>{{ job.duplicate_rows }}</td><td title="{{ job.unprocessed_rows }} unprocessed">{{ job.failed_rows }}</td><td>{{ job.dropped_rows }}</td><td class="actions"><button class="button" onclick="showPreview({{ job.id }})">Preview</button><button class="button" onclick="showErrors({{ job.id }})">Errors</button><button class="button danger" onclick="deleteJob({{ job.id }})">Delete</button></td></tr>{% endfor %}
+    </tbody></table></div>{% else %}<div class="empty-state"><h2>No uploads yet</h2><p>Files uploaded from Raw Data Processing will appear here.</p></div>{% endif %}
+  </div>
+  <dialog id="detail-dialog"><div class="dialog-head"><h2 id="dialog-title">Details</h2><button class="button" onclick="detailDialog.close()">Close</button></div><p id="dialog-meta" class="muted"></p><div id="dialog-content" class="table-scroll"></div></dialog>
+</section>
+<script>
+const detailDialog=document.getElementById('detail-dialog'), content=document.getElementById('dialog-content'), meta=document.getElementById('dialog-meta');
+function table(headers, rows){return `<table><thead><tr>${headers.map(h=>`<th>${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${headers.map(h=>`<td title="${escapeHtml(String(r[h]??''))}">${escapeHtml(String(r[h]??''))}</td>`).join('')}</tr>`).join('')}</tbody></table>`}
+function escapeHtml(v){const d=document.createElement('div');d.textContent=v;return d.innerHTML}
+async function showPreview(id){const r=await fetch(`/api/upload-history/${id}/preview`), d=await r.json(); if(!r.ok)return alert(d.error); document.getElementById('dialog-title').textContent=d.filename; meta.textContent=`First ${d.preview_count} rows of ${d.total_rows.toLocaleString()}`; content.innerHTML=table(d.headers,d.rows);detailDialog.showModal()}
+async function showErrors(id){const r=await fetch(`/api/upload-history/${id}/errors`),d=await r.json();document.getElementById('dialog-title').textContent='Row errors';meta.textContent=`${d.total_count.toLocaleString()} error(s)`;content.innerHTML=table(['row_number','reason','raw_data'],d.rows.map(x=>({...x,raw_data:JSON.stringify(x.raw_data??{})})));detailDialog.showModal()}
+async function deleteJob(id){if(!confirm('Delete this upload record and its retained raw file? Imported master contacts will remain.'))return;const r=await fetch(`/api/upload-history/${id}`,{method:'DELETE'});if(r.ok)document.getElementById(`job-${id}`).remove();else alert((await r.json()).error)}
+</script>
+{% endblock %}

@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · Surefy Pulse{% endblock %}
+{% block content %}
+<section class="page-shell dashboard-page">
+  <header class="heading-with-stat page-heading">
+    <div>
+      <p class="eyebrow">Surefy Master Pulse Database</p>
+      <h1>Dashboard</h1>
+      <p>Cached master data counts. Use Refresh to calculate current numbers from PostgreSQL.</p>
+    </div>
+    <button id="refresh-dashboard" class="button primary" type="button">Refresh current data</button>
+  </header>
+
+  <p id="dashboard-cache-note" class="status-line"></p>
+
+  <section class="metric-card total-metric">
+    <span>Total data in DB</span>
+    <strong id="total-contacts">{{ "{:,}".format(stats.total_contacts) }}</strong>
+  </section>
+
+  <section class="dashboard-grid">
+    <article class="metric-card">
+      <h2>Top District with data count</h2>
+      <div id="top-districts" class="metric-list"></div>
+    </article>
+    <article class="metric-card">
+      <h2>Top State with data count</h2>
+      <div id="top-states" class="metric-list"></div>
+    </article>
+    <article class="metric-card">
+      <h2>Gender wise data count</h2>
+      <div id="gender-counts" class="metric-list"></div>
+    </article>
+    <article class="metric-card">
+      <h2>Status wise data count</h2>
+      <div id="status-counts" class="metric-list"></div>
+    </article>
+    <article class="metric-card">
+      <h2>Profile Type wise data count</h2>
+      <div id="profile-type-counts" class="metric-list"></div>
+    </article>
+  </section>
+</section>
+
+<script>
+const initialStats = {{ stats|tojson }};
+const ids = {
+  top_districts: 'top-districts',
+  top_states: 'top-states',
+  gender_counts: 'gender-counts',
+  status_counts: 'status-counts',
+  profile_type_counts: 'profile-type-counts',
+};
+function fmt(value){return Number(value || 0).toLocaleString('en-IN')}
+function renderList(id, rows){
+  const node = document.getElementById(id);
+  if(!rows || !rows.length){node.innerHTML='<p class="muted">No data yet.</p>';return}
+  node.innerHTML = rows.map(row => `<div class="metric-row"><span>${escapeHtml(row.label)}</span><strong>${fmt(row.count)}</strong></div>`).join('');
+}
+function renderStats(stats){
+  document.getElementById('total-contacts').textContent = fmt(stats.total_contacts);
+  Object.entries(ids).forEach(([key, id]) => renderList(id, stats[key]));
+  const note = document.getElementById('dashboard-cache-note');
+  if(stats.generated_at){
+    const generated = new Date(stats.generated_at).toLocaleString();
+    note.textContent = `${stats.cached ? 'Loaded from cache' : 'Calculated fresh'} · Last refreshed ${generated}`;
+  } else {
+    note.textContent = 'No cached dashboard stats yet. Refresh will calculate current counts.';
+  }
+}
+async function loadStats(refresh=false){
+  const button = document.getElementById('refresh-dashboard');
+  if(refresh){button.disabled=true; document.getElementById('dashboard-cache-note').textContent='Calculating exact current counts…'}
+  try {
+    const response = await fetch(`/api/dashboard/stats${refresh ? '?refresh=1' : ''}`);
+    const stats = await response.json();
+    renderStats(stats);
+  } finally {
+    button.disabled=false;
+  }
+}
+function escapeHtml(value){
+  return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[char]));
+}
+document.getElementById('refresh-dashboard').addEventListener('click', () => loadStats(true));
+renderStats(initialStats);
+loadStats(false);
+setInterval(() => loadStats(false), 60000);
+</script>
+{% endblock %}

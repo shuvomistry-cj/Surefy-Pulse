@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}Settings · Surefy Pulse{% endblock %}
+{% block content %}
+<section class="page-shell">
+  <header class="page-heading">
+    <p class="eyebrow">Configuration</p>
+    <h1>Settings</h1>
+    <p>Worker defaults, reusable tags, and temporary maintenance controls.</p>
+  </header>
+
+  <section class="settings-grid">
+    <article class="data-card settings-card">
+      <h2>Worker defaults</h2>
+      <p class="muted">These values prefill new upload jobs. Per-job worker count can still be changed before Start Processing.</p>
+      <div class="form-grid two">
+        <label>Default workers
+          <input id="default-worker-count" type="number" min="1" max="{{ defaults.max_workers }}" value="{{ defaults.default_worker_count }}">
+        </label>
+        <label>Default country code
+          <input id="default-country-code" maxlength="4" value="{{ defaults.default_country_code }}">
+        </label>
+      </div>
+      <button class="button primary" id="save-defaults" type="button">Save defaults</button>
+      <p id="defaults-status" class="status-line"></p>
+    </article>
+
+    <article class="data-card settings-card">
+      <h2>Tag management</h2>
+      <p class="muted">Reusable tag list shown in Raw Data Processing.</p>
+      <div class="tag-create-row">
+        <input id="new-tag" maxlength="100" placeholder="Add tag, e.g. tpsodl">
+        <button class="button" id="add-tag" type="button">Add tag</button>
+      </div>
+      <div id="tag-list" class="tag-list">
+        {% for tag in tags %}
+          <span class="tag-pill" data-tag-id="{{ tag.id }}">{{ tag.name }} <button type="button" aria-label="Delete {{ tag.name }}">×</button></span>
+        {% else %}
+          <p class="muted">No reusable tags yet.</p>
+        {% endfor %}
+      </div>
+      <p id="tag-status" class="status-line"></p>
+    </article>
+  </section>
+
+  <section class="danger-zone">
+    <div>
+      <p class="eyebrow danger-text">Temporary option · Danger zone</p>
+      <h2>Reset database</h2>
+      <p><strong>Warning:</strong> This permanently deletes all {{ "{:,}".format(counts.contacts) }} contacts, {{ counts.uploads }} upload records, row errors, tags, and {{ counts.exports }} exports.</p>
+      <p class="muted">Uploaded and exported files are also removed. The database schema, pincode lookup, and saved worker defaults remain.</p>
+    </div>
+    <button class="button danger solid" onclick="resetDialog.showModal()">Reset database</button>
+  </section>
+
+  <dialog id="resetDialog" class="confirm-dialog">
+    <form method="dialog" onsubmit="return false">
+      <div class="dialog-head"><h2>Delete all application data?</h2><button class="button" onclick="resetDialog.close()">Cancel</button></div>
+      <div class="dialog-body">
+        <div class="warning-box"><strong>This cannot be undone.</strong> All imported contacts, upload history, errors, tags, retained uploads, and exports will be permanently deleted.</div>
+        <label for="reset-confirmation">Type <strong>{{ reset_phrase }}</strong> to continue</label>
+        <input id="reset-confirmation" autocomplete="off" spellcheck="false">
+        <p id="reset-status" class="status-line error"></p>
+        <button id="confirm-reset" class="button danger solid" disabled>Delete all data</button>
+      </div>
+    </form>
+  </dialog>
+</section>
+<script>
+const requiredPhrase={{ reset_phrase|tojson }};
+const resetDialog=document.getElementById('resetDialog'), confirmation=document.getElementById('reset-confirmation'), confirmButton=document.getElementById('confirm-reset'), resetStatus=document.getElementById('reset-status');
+const defaultsStatus=document.getElementById('defaults-status'), tagStatus=document.getElementById('tag-status'), tagList=document.getElementById('tag-list');
+
+function setStatus(node,message,error=false){node.textContent=message;node.classList.toggle('error',error)}
+function escapeHtml(value){return String(value ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]))}
+function addTagPill(tag){
+  if(tagList.querySelector('.muted')) tagList.replaceChildren();
+  const pill=document.createElement('span');
+  pill.className='tag-pill'; pill.dataset.tagId=tag.id;
+  pill.innerHTML=`${escapeHtml(tag.name)} <button type="button" aria-label="Delete ${escapeHtml(tag.name)}">×</button>`;
+  tagList.appendChild(pill);
+}
+
+document.getElementById('save-defaults').addEventListener('click',async()=>{
+  setStatus(defaultsStatus,'Saving defaults…');
+  const response=await fetch('/api/settings/defaults',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+    default_worker_count:document.getElementById('default-worker-count').value,
+    default_country_code:document.getElementById('default-country-code').value,
+  })});
+  const data=await response.json();
+  if(!response.ok)return setStatus(defaultsStatus,data.error,true);
+  document.getElementById('default-worker-count').value=data.default_worker_count;
+  document.getElementById('default-country-code').value=data.default_country_code;
+  setStatus(defaultsStatus,'Defaults saved. New uploads will use these values.');
+});
+
+document.getElementById('add-tag').addEventListener('click',async()=>{
+  const input=document.getElementById('new-tag');
+  const name=input.value.trim();
+  if(!name)return setStatus(tagStatus,'Tag name is required.',true);
+  const response=await fetch('/api/settings/tags',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+  const data=await response.json();
+  if(!response.ok)return setStatus(tagStatus,data.error,true);
+  if(!tagList.querySelector(`[data-tag-id="${data.id}"]`)) addTagPill(data);
+  input.value='';
+  setStatus(tagStatus,'Tag saved.');
+});
+
+tagList.addEventListener('click',async(event)=>{
+  if(event.target.tagName!=='BUTTON')return;
+  const pill=event.target.closest('[data-tag-id]');
+  const response=await fetch(`/api/settings/tags/${pill.dataset.tagId}`,{method:'DELETE'});
+  if(!response.ok)return setStatus(tagStatus,'Could not delete tag.',true);
+  pill.remove();
+  if(!tagList.children.length)tagList.innerHTML='<p class="muted">No reusable tags yet.</p>';
+  setStatus(tagStatus,'Tag deleted.');
+});
+
+confirmation.addEventListener('input',()=>{confirmButton.disabled=confirmation.value!==requiredPhrase});
+confirmButton.addEventListener('click',async()=>{
+  if(confirmation.value!==requiredPhrase)return;
+  confirmButton.disabled=true; setStatus(resetStatus,'Deleting data…',true);
+  const response=await fetch('/api/settings/reset-database',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmation:confirmation.value})});
+  const data=await response.json();
+  if(!response.ok){setStatus(resetStatus,data.error,true);confirmButton.disabled=false;return}
+  resetStatus.classList.remove('error');resetStatus.textContent='Database reset complete. Reloading…';
+  setTimeout(()=>location.reload(),700);
+});
+</script>
+{% endblock %}

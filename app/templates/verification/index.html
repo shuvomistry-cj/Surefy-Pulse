@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}Verification Module · Surefy Pulse{% endblock %}
+{% block content %}
+<section class="page-shell verification-page">
+  <header class="heading-with-stat page-heading">
+    <div>
+      <p class="eyebrow">Admin verification</p>
+      <h1>Verification Module</h1>
+      <p>Verify unverified mobile-number records through the Surefy external API.</p>
+    </div>
+    <div class="verification-controls">
+      <span id="job-status" class="status-badge {{ stats.job_status|lower }}">{{ stats.job_status.title() }}</span>
+      <button id="start-verification" class="button primary" type="button">Start Verification Job</button>
+      <button id="stop-verification" class="button danger" type="button">Stop Verification Job</button>
+    </div>
+  </header>
+
+  <p id="verification-message" class="status-line"></p>
+
+  <section class="data-card settings-card">
+    <h2>API headers</h2>
+    <p class="muted">Optional custom header sent with every API request. Body is always JSON: <code>{"mobileNumber":"..."}</code>.</p>
+    <div class="form-grid two">
+      <label>Header key
+        <input id="verification-header-key" placeholder="Example: Authorization" value="{{ stats.api_config.header_key }}">
+      </label>
+      <label>Header value
+        <input id="verification-header-value" type="password" placeholder="Header value" value="{{ stats.api_config.header_value }}">
+      </label>
+    </div>
+    <button id="save-verification-config" class="button" type="button">Save API header</button>
+  </section>
+
+  <section class="dashboard-grid">
+    <article class="metric-card total-metric">
+      <span>Rows with mobile number</span>
+      <strong id="rows-with-mobile">{{ "{:,}".format(stats.rows_with_mobile_count) }}</strong>
+    </article>
+    <article class="metric-card total-metric">
+      <span>Total Number Checked</span>
+      <strong id="total-number-checked">{{ "{:,}".format(stats.total_number_checked) }}</strong>
+    </article>
+    <article class="metric-card total-metric">
+      <span>Total Rows Updated</span>
+      <strong id="total-rows-updated">{{ "{:,}".format(stats.total_rows_updated) }}</strong>
+    </article>
+    <article class="metric-card total-metric">
+      <span>API Error count</span>
+      <strong id="api-error-count">{{ "{:,}".format(stats.api_error_count) }}</strong>
+    </article>
+  </section>
+
+  <section class="dashboard-grid">
+    <article class="metric-card">
+      <h2>Status-wise count</h2>
+      <div class="metric-list">
+        <div class="metric-row"><span>Unverified</span><strong id="count-unverified">{{ "{:,}".format(stats.status_counts.UNVERIFIED) }}</strong></div>
+        <div class="metric-row"><span>Semi Verified</span><strong id="count-semi-verified">{{ "{:,}".format(stats.status_counts.SEMI_VERIFIED) }}</strong></div>
+        <div class="metric-row"><span>Verified</span><strong id="count-verified">{{ "{:,}".format(stats.status_counts.VERIFIED) }}</strong></div>
+      </div>
+    </article>
+    <article class="metric-card">
+      <h2>Job timestamps</h2>
+      <div class="metric-list">
+        <div class="metric-row"><span>Last started</span><strong id="last-started">{{ stats.last_started_at or "—" }}</strong></div>
+        <div class="metric-row"><span>Last stopped</span><strong id="last-stopped">{{ stats.last_stopped_at or "—" }}</strong></div>
+        <div class="metric-row"><span>Last API error</span><strong id="last-error">{{ stats.last_error or "—" }}</strong></div>
+      </div>
+    </article>
+  </section>
+</section>
+
+<script>
+const msg = document.getElementById('verification-message');
+function fmt(value){ return Number(value || 0).toLocaleString('en-IN'); }
+function text(id, value){ document.getElementById(id).textContent = value; }
+function render(data){
+  text('rows-with-mobile', fmt(data.rows_with_mobile_count));
+  text('total-number-checked', fmt(data.total_number_checked));
+  text('total-rows-updated', fmt(data.total_rows_updated));
+  text('api-error-count', fmt(data.api_error_count));
+  text('count-unverified', fmt(data.status_counts.UNVERIFIED));
+  text('count-semi-verified', fmt(data.status_counts.SEMI_VERIFIED));
+  text('count-verified', fmt(data.status_counts.VERIFIED));
+  text('last-started', data.last_started_at || '—');
+  text('last-stopped', data.last_stopped_at || '—');
+  text('last-error', data.last_error || '—');
+  if(data.api_config){
+    document.getElementById('verification-header-key').value = data.api_config.header_key || '';
+    document.getElementById('verification-header-value').value = data.api_config.header_value || '';
+  }
+  const badge = document.getElementById('job-status');
+  badge.textContent = (data.job_status || 'STOPPED').replace('_', ' ');
+  badge.className = `status-badge ${(data.job_status || 'STOPPED').toLowerCase()}`;
+  document.getElementById('start-verification').disabled = data.job_status === 'RUNNING';
+  document.getElementById('stop-verification').disabled = data.job_status !== 'RUNNING';
+}
+async function load(){
+  const data = await (await fetch('/verification/dashboard')).json();
+  render(data);
+}
+async function post(url, message){
+  msg.textContent = message;
+  const data = await (await fetch(url, {method:'POST'})).json();
+  render({...await (await fetch('/verification/dashboard')).json(), ...data});
+  msg.textContent = '';
+}
+async function saveConfig(){
+  msg.classList.remove('error');
+  msg.textContent = 'Saving API header...';
+  const response = await fetch('/verification/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      header_key: document.getElementById('verification-header-key').value,
+      header_value: document.getElementById('verification-header-value').value,
+    }),
+  });
+  if(!response.ok){
+    msg.textContent = 'Could not save API header.';
+    msg.classList.add('error');
+    return;
+  }
+  msg.textContent = 'API header saved.';
+  await load();
+  setTimeout(() => { msg.textContent = ''; }, 1200);
+}
+document.getElementById('start-verification').addEventListener('click', () => post('/verification/start', 'Starting verification job...'));
+document.getElementById('stop-verification').addEventListener('click', () => post('/verification/stop', 'Stopping after current record...'));
+document.getElementById('save-verification-config').addEventListener('click', saveConfig);
+setInterval(load, 3000);
+render({{ stats|tojson }});
+</script>
+{% endblock %}
